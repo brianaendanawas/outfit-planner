@@ -1,0 +1,105 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Outfit Planner – Test Client</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{font-family:system-ui,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 12px}
+    label{display:block;margin-top:10px}
+    input,textarea,button{padding:8px;margin-top:6px}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    pre{background:#111;color:#eee;padding:12px;border-radius:8px;overflow:auto}
+  </style>
+</head>
+<body>
+  <h1>Outfit Planner – Test Client</h1>
+
+  <div class="row">
+    <label>API Base (Invoke URL)
+      <input id="api" placeholder="https://abc123.execute-api.us-east-1.amazonaws.com">
+    </label>
+    <label>API Key
+      <input id="key" placeholder="paste your x-api-key">
+    </label>
+  </div>
+
+  <h2>Create Item</h2>
+  <div class="row">
+    <label>Name<input id="name" placeholder="Black Hoodie"></label>
+    <label>Type<input id="type" placeholder="Top"></label>
+  </div>
+  <div class="row">
+    <label>Color<input id="color" placeholder="Black"></label>
+    <label>Tags (comma-separated)<input id="tags" placeholder="casual,fall"></label>
+  </div>
+  <button id="createBtn">Create Item</button>
+
+  <h2>List Items</h2>
+  <button id="listBtn">List Items</button>
+
+  <h2>Output</h2>
+  <pre id="out">(results appear here)</pre>
+
+<script>
+const $ = id => document.getElementById(id);
+const out = $("out");
+
+function save() {
+  localStorage.setItem("OP_API", $("api").value.trim());
+  localStorage.setItem("OP_KEY", $("key").value.trim());
+}
+function load() {
+  $("api").value = localStorage.getItem("OP_API") || "";
+  $("key").value = localStorage.getItem("OP_KEY") || "";
+}
+load();
+$("api").addEventListener("change", save);
+$("key").addEventListener("change", save);
+
+async function call(path, opts={}) {
+  const API = $("api").value.trim();
+  const KEY = $("key").value.trim();
+  if (!API || !KEY) { out.textContent = "Set API base and API key first."; return; }
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { "Content-Type":"application/json", "x-api-key": KEY, ...(opts.headers||{}) }
+  });
+  const txt = await res.text();
+  let body;
+  try { body = JSON.parse(txt); } catch { body = txt; }
+  out.textContent = JSON.stringify({ status: res.status, body }, null, 2);
+}
+
+$("createBtn").onclick = () => {
+  const name = $("name").value.trim();
+  const type = $("type").value.trim();
+  const color = $("color").value.trim();
+  const tags = $("tags").value.split(",").map(s=>s.trim()).filter(Boolean);
+  call("/items", { method:"POST", body: JSON.stringify({ name, type, color, tags }) });
+};
+
+$("listBtn").onclick = () => call("/items");
+
+async function getOne(id){
+  const API = document.getElementById("api").value.trim();
+  const r = await fetch(`${API}/items/${encodeURIComponent(id)}`);
+  return r.json();
+}
+async function patchItem(id, fields){
+  const API = document.getElementById("api").value.trim();
+  const r = await fetch(`${API}/items/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(fields)
+  });
+  return r.json();
+}
+async function deleteItem(id){
+  const API = document.getElementById("api").value.trim();
+  const r = await fetch(`${API}/items/${encodeURIComponent(id)}`, { method:"DELETE" });
+  return r.json();
+}
+</script>
+</body>
+</html>
