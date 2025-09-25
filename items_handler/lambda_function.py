@@ -1,4 +1,4 @@
-import os, json, uuid, urllib.parse, boto3
+import os, json, uuid, urllib.parse, boto3, random
 from boto3.dynamodb.conditions import Key
 
 ddb = boto3.resource("dynamodb")
@@ -45,6 +45,9 @@ def lambda_handler(event, context):
     # GET  /items/{id}   -> get one
     # PATCH /items/{id}  -> update (only provided fields)
     # DELETE /items/{id} -> delete
+    # POST /outfits 
+    # GET /outfits 
+    # GET /outfits/suggest
 
     # CREATE
     if method == "POST" and path.endswith("/items"):
@@ -154,5 +157,44 @@ def lambda_handler(event, context):
         key = {"pk": USER_PK, "sk": f"ITEM#{item_id}"}
         TABLE.delete_item(Key=key)
         return _resp(200, {"deleted": item_id}, origin)
+
+    # CREATE outfit
+    if method == "POST" and path.endswith("/outfits"):
+        name = (body.get("name") or "").strip()
+        item_ids = body.get("items") or []
+        if not name:
+            return _resp(400, {"error":"name is required"}, origin)
+        if not isinstance(item_ids, list):
+            return _resp(400, {"error":"items must be a list of IDs"}, origin)
+
+        outfit_id = str(uuid.uuid4())[:8]
+        outfit = {
+            "pk": USER_PK,
+            "sk": f"OUTFIT#{outfit_id}",
+            "id": outfit_id,
+            "name": name,
+            "items": item_ids
+        }
+        TABLE.put_item(Item=outfit)
+        return _resp(201, outfit, origin)
+
+    # LIST outfits
+    if method == "GET" and path.endswith("/outfits"):
+        res = TABLE.query(
+            KeyConditionExpression=Key("pk").eq(USER_PK) & Key("sk").begins_with("OUTFIT#")
+        )
+        outfits = res.get("Items", [])
+        return _resp(200, {"count": len(outfits), "outfits": outfits}, origin)
+
+    # SUGGEST outfit (random pick)
+    if method == "GET" and path.endswith("/outfits/suggest"):
+        res = TABLE.query(
+            KeyConditionExpression=Key("pk").eq(USER_PK) & Key("sk").begins_with("OUTFIT#")
+        )
+        outfits = res.get("Items", [])
+        if not outfits:
+            return _resp(404, {"error":"no outfits saved"}, origin)
+        suggestion = random.choice(outfits)
+        return _resp(200, suggestion, origin)
 
     return _resp(404, {"error":"route not found"}, origin)
