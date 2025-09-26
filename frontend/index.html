@@ -9,22 +9,31 @@
     label{display:block;margin-top:10px}
     input,textarea,button{padding:8px;margin-top:6px}
     .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-    pre{background:#111;color:#eee;padding:12px;border-radius:8px;overflow:auto}
+    pre{background:#111;color:#eee;padding:12px;border-radius:8px;overflow:auto;white-space:pre-wrap;min-height:140px}
+    h1,h2,h3{margin-top:18px}
+    .muted{color:#888;font-size:.9em}
   </style>
 </head>
 <body>
   <h1>Outfit Planner – Test Client</h1>
 
+  <!-- Settings -->
   <div class="row">
     <label>API Base (Invoke URL)
-      <input id="api" placeholder="https://abc123.execute-api.us-east-1.amazonaws.com">
+      <!-- Pre-fill with your real Invoke URL -->
+      <input id="apiBase" value="https://jauog4gfif.execute-api.us-east-1.amazonaws.com"
+             placeholder="https://abc123.execute-api.us-east-1.amazonaws.com">
     </label>
-    <label>API Key
-      <input id="key" placeholder="paste your x-api-key">
+    <label>API Key (optional)
+      <input id="apiKey" placeholder="x-api-key (only if your API requires it)">
     </label>
   </div>
+  <button id="testBtn">Test: GET /items</button>
+  <span class="muted">Shows a quick response to confirm wiring.</span>
 
-  <h2>Create Item</h2>
+  <!-- ITEMS -->
+  <h2>Items</h2>
+  <h3>Create Item</h3>
   <div class="row">
     <label>Name<input id="name" placeholder="Black Hoodie"></label>
     <label>Type<input id="type" placeholder="Top"></label>
@@ -33,77 +42,148 @@
     <label>Color<input id="color" placeholder="Black"></label>
     <label>Tags (comma-separated)<input id="tags" placeholder="casual,fall"></label>
   </div>
-  <button id="createBtn">Create Item</button>
+  <button id="createItemBtn">Create Item</button>
 
-  <h2>List Items</h2>
-  <button id="listBtn">List Items</button>
+  <h3>List Items</h3>
+  <button id="listItemsBtn">List Items</button>
 
+  <!-- OUTFITS -->
   <h2>Outfits</h2>
-  <button onclick="call('/outfits')">List Outfits</button>
-  <button onclick="call('/outfits/suggest')">Suggest Outfit</button>
+  <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:8px;">
+    <div>
+      <h3>Create Outfit</h3>
+      <input id="o_name" placeholder="Outfit name"><br>
+      <input id="o_items" placeholder="Item IDs (comma-separated)"><br>
+      <button id="createOutfitBtn">Create Outfit</button>
+    </div>
+
+    <div>
+      <h3>Get / Delete Outfit</h3>
+      <input id="o_id" placeholder="Outfit ID"><br>
+      <button id="getOutfitBtn">Get One</button>
+      <button id="deleteOutfitBtn">Delete</button>
+    </div>
+
+    <div>
+      <h3>Update Outfit</h3>
+      <input id="o_id2" placeholder="Outfit ID"><br>
+      <input id="o_newname" placeholder="New name (optional)"><br>
+      <input id="o_newitems" placeholder="New items (comma-separated, optional)"><br>
+      <button id="patchOutfitBtn">Patch</button>
+    </div>
+  </div>
+
+  <button id="listOutfitsBtn">List Outfits</button>
+  <button id="suggestOutfitBtn">Suggest Outfit</button>
 
   <h2>Output</h2>
   <pre id="out">(results appear here)</pre>
 
 <script>
-const $ = id => document.getElementById(id);
-const out = $("out");
+  // ---------- helpers ----------
+  const $ = id => document.getElementById(id);
+  const out = $("out");
 
-function save() {
-  localStorage.setItem("OP_API", $("api").value.trim());
-  localStorage.setItem("OP_KEY", $("key").value.trim());
-}
-function load() {
-  $("api").value = localStorage.getItem("OP_API") || "";
-  $("key").value = localStorage.getItem("OP_KEY") || "";
-}
-load();
-$("api").addEventListener("change", save);
-$("key").addEventListener("change", save);
-
-async function call(path, opts={}) {
-  const API = $("api").value.trim();
-  const KEY = $("key").value.trim();
-  if (!API || !KEY) { out.textContent = "Set API base and API key first."; return; }
-  const res = await fetch(API + path, {
-    ...opts,
-    headers: { "Content-Type":"application/json", "x-api-key": KEY, ...(opts.headers||{}) }
+  // Show JS errors in the output box so it's obvious
+  window.addEventListener("error", e => {
+    show({ jsError: String(e.error || e.message || e).slice(0,300) });
   });
-  const txt = await res.text();
-  let body;
-  try { body = JSON.parse(txt); } catch { body = txt; }
-  out.textContent = JSON.stringify({ status: res.status, body }, null, 2);
-}
 
-$("createBtn").onclick = () => {
-  const name = $("name").value.trim();
-  const type = $("type").value.trim();
-  const color = $("color").value.trim();
-  const tags = $("tags").value.split(",").map(s=>s.trim()).filter(Boolean);
-  call("/items", { method:"POST", body: JSON.stringify({ name, type, color, tags }) });
-};
+  function show(obj){
+    out.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+  }
 
-$("listBtn").onclick = () => call("/items");
-
-async function getOne(id){
-  const API = document.getElementById("api").value.trim();
-  const r = await fetch(`${API}/items/${encodeURIComponent(id)}`);
-  return r.json();
-}
-async function patchItem(id, fields){
-  const API = document.getElementById("api").value.trim();
-  const r = await fetch(`${API}/items/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: {"Content-Type":"application/json"},
-    body: JSON.stringify(fields)
+  function saveSettings(){
+    localStorage.setItem("OP_API", $("apiBase").value.trim());
+    localStorage.setItem("OP_KEY", $("apiKey").value.trim());
+  }
+  function loadSettings(){
+    // If you pre-filled apiBase above, keep it unless localStorage has a value
+    const storedApi = localStorage.getItem("OP_API");
+    if (storedApi && !storedApi.startsWith("http") === false) $("apiBase").value = storedApi;
+    const storedKey = localStorage.getItem("OP_KEY");
+    if (storedKey) $("apiKey").value = storedKey;
+  }
+  ["change","input","keyup","paste"].forEach(evt=>{
+    $("apiBase").addEventListener(evt, saveSettings);
+    $("apiKey").addEventListener(evt, saveSettings);
   });
-  return r.json();
-}
-async function deleteItem(id){
-  const API = document.getElementById("api").value.trim();
-  const r = await fetch(`${API}/items/${encodeURIComponent(id)}`, { method:"DELETE" });
-  return r.json();
-}
+  loadSettings();
+
+  function apiBase(){
+    return $("apiBase").value.trim().replace(/\/+$/,'');
+  }
+  function apiKey(){
+    return $("apiKey").value.trim();
+  }
+
+  async function jreq(path, method='GET', data=null){
+    const base = apiBase();
+    if (!base){ show("Set API Base first."); return {ok:false}; }
+    const headers = { "Content-Type":"application/json" };
+    const key = apiKey(); if (key) headers["x-api-key"] = key;
+
+    try{
+      const res = await fetch(base + path, {
+        method,
+        headers,
+        body: data ? JSON.stringify(data) : null
+      });
+      const text = await res.text();
+      let body; try { body = JSON.parse(text); } catch { body = text; }
+      const payload = { status: res.status, body };
+      show(payload);
+      return { ok: res.ok, json: body, status: res.status };
+    }catch(err){
+      show({ fetchError: String(err) });
+      return { ok:false, err };
+    }
+  }
+
+  // ---------- Buttons wiring ----------
+  $("testBtn").onclick         = () => jreq("/items");
+  $("listItemsBtn").onclick    = () => jreq("/items");
+
+  $("createItemBtn").onclick   = () => {
+    const name  = $("name").value.trim();
+    const type  = $("type").value.trim();
+    const color = $("color").value.trim();
+    const tags  = $("tags").value.split(",").map(s=>s.trim()).filter(Boolean);
+    jreq("/items", "POST", { name, type, color, tags });
+  };
+
+  $("createOutfitBtn").onclick = () => {
+    const name  = $("o_name").value.trim();
+    const items = $("o_items").value.split(",").map(s=>s.trim()).filter(Boolean);
+    jreq("/outfits", "POST", { name, items });
+  };
+
+  $("getOutfitBtn").onclick    = () => {
+    const id = $("o_id").value.trim();
+    if (!id) return show("Enter Outfit ID");
+    jreq("/outfits/" + encodeURIComponent(id));
+  };
+
+  $("deleteOutfitBtn").onclick = () => {
+    const id = $("o_id").value.trim();
+    if (!id) return show("Enter Outfit ID");
+    jreq("/outfits/" + encodeURIComponent(id), "DELETE");
+  };
+
+  $("patchOutfitBtn").onclick  = () => {
+    const id = $("o_id2").value.trim();
+    if (!id) return show("Enter Outfit ID");
+    const name = $("o_newname").value.trim();
+    const itemsStr = $("o_newitems").value.trim();
+    const body = {};
+    if (name)    body.name = name;
+    if (itemsStr) body.items = itemsStr.split(",").map(s=>s.trim()).filter(Boolean);
+    if (!Object.keys(body).length) return show("Provide at least one field to update.");
+    jreq("/outfits/" + encodeURIComponent(id), "PATCH", body);
+  };
+
+  $("listOutfitsBtn").onclick  = () => jreq("/outfits");
+  $("suggestOutfitBtn").onclick= () => jreq("/outfits/suggest");
 </script>
 </body>
 </html>
