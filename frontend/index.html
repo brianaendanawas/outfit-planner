@@ -12,6 +12,7 @@
     pre{background:#111;color:#eee;padding:12px;border-radius:8px;overflow:auto;white-space:pre-wrap;min-height:140px}
     h1,h2,h3{margin-top:18px}
     .muted{color:#888;font-size:.9em}
+    button{padding:10px 16px;margin:6px 4px;cursor:pointer}
   </style>
 </head>
 <body>
@@ -77,6 +78,7 @@
   <button id="suggestOutfitBtn">Suggest Outfit</button>
 
   <h2>Output</h2>
+  <button onclick="document.getElementById('out').textContent=''">Clear Output</button>
   <pre id="out">(results appear here)</pre>
 
 <script>
@@ -144,18 +146,20 @@
   $("testBtn").onclick         = () => jreq("/items");
   $("listItemsBtn").onclick    = () => jreq("/items");
 
-  $("createItemBtn").onclick   = () => {
+  $("createItemBtn").onclick   = async () => {
     const name  = $("name").value.trim();
     const type  = $("type").value.trim();
     const color = $("color").value.trim();
     const tags  = $("tags").value.split(",").map(s=>s.trim()).filter(Boolean);
-    jreq("/items", "POST", { name, type, color, tags });
+    const res = await jreq("/items", "POST", { name, type, color, tags });
+    if (res.ok) jreq("/items"); // auto-list after success
   };
 
-  $("createOutfitBtn").onclick = () => {
+  $("createOutfitBtn").onclick = async () => {
     const name  = $("o_name").value.trim();
     const items = $("o_items").value.split(",").map(s=>s.trim()).filter(Boolean);
-    jreq("/outfits", "POST", { name, items });
+    const res = await jreq("/outfits", "POST", { name, items });
+    if (res.ok) jreq("/outfits"); // auto-list after success
   };
 
   $("getOutfitBtn").onclick    = () => {
@@ -164,10 +168,11 @@
     jreq("/outfits/" + encodeURIComponent(id));
   };
 
-  $("deleteOutfitBtn").onclick = () => {
+  $("deleteOutfitBtn").onclick = async () => {
     const id = $("o_id").value.trim();
     if (!id) return show("Enter Outfit ID");
-    jreq("/outfits/" + encodeURIComponent(id), "DELETE");
+    const res = await jreq("/outfits/" + encodeURIComponent(id), "DELETE");
+    if (res.ok) jreq("/outfits"); // auto-list after success
   };
 
   $("patchOutfitBtn").onclick  = () => {

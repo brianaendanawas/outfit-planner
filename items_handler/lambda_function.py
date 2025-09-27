@@ -46,6 +46,13 @@ def _parse(event):
     parts = [p for p in path.strip("/").split("/") if p]  # "/outfits/123" -> ["outfits","123"]
     return method, path, parts, qs, body, origin
 
+def _valid_item_ids():
+    """Return a set of all existing item IDs for this user."""
+    res = TABLE.query(
+        KeyConditionExpression=Key("pk").eq(USER_PK) & Key("sk").begins_with("ITEM#")
+    )
+    return {it["id"] for it in res.get("Items", [])}
+
 def lambda_handler(event, context):
     method, path, parts, qs, body, origin = _parse(event)
 
@@ -208,7 +215,14 @@ def lambda_handler(event, context):
                 return _resp(400, {"error": "items cannot contain empty strings"}, origin)
             clean_ids.append(s)
 
+        # ✅ Validate item IDs exist
+        valid_ids = _valid_item_ids()
+        for iid in clean_ids:
+            if iid not in valid_ids:
+                return _resp(400, {"error": f"invalid item id: {iid}"}, origin)
+
         outfit_id = str(uuid.uuid4())[:8]
+
         outfit = {
             "pk": USER_PK,
             "sk": f"OUTFIT#{outfit_id}",
@@ -280,6 +294,13 @@ def lambda_handler(event, context):
                 if s == "":
                     return _resp(400, {"error": "items cannot contain empty strings"}, origin)
                 clean.append(s)
+
+            # ✅ Validate new item IDs exist
+            valid_ids = _valid_item_ids()
+            for iid in clean:
+                if iid not in valid_ids:
+                    return _resp(400, {"error": f"invalid item id: {iid}"}, origin)
+
             cur["items"] = clean
             changed = True
 
