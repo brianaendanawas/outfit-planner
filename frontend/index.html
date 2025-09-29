@@ -13,6 +13,19 @@
     h1,h2,h3{margin-top:18px}
     .muted{color:#888;font-size:.9em}
     button{padding:10px 16px;margin:6px 4px;cursor:pointer}
+    /* Day 28: subtle hover + tidy inputs */
+    .card { transition: transform .08s ease, box-shadow .08s ease; }
+    .card:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    input, textarea { width: 100%; max-width: 520px; }
+    #out { margin-top: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    /* Pretty lists */
+    .grid3 { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:12px; margin:12px 0; }
+    .grid2 { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:12px; margin:12px 0; }
+    .card  { border:1px solid #e5e7eb; border-radius:12px; padding:10px; background:#fff; }
+    .ttl   { font-weight:600; margin-bottom:6px; }
+    .meta  { color:#555; font-size:.9em; margin-bottom:6px; }
+    .tags  { display:flex; flex-wrap:wrap; gap:6px; }
+    .tag   { font-size:.8em; padding:2px 6px; border:1px solid #e5e7eb; border-radius:999px; }
   </style>
 </head>
 <body>
@@ -47,6 +60,7 @@
 
   <h3>List Items</h3>
   <button id="listItemsBtn">List Items</button>
+  <div id="itemsUI" class="grid3"></div>
 
   <!-- OUTFITS -->
   <h2>Outfits</h2>
@@ -74,6 +88,7 @@
     </div>
   </div>
 
+  <div id="outfitsUI" class="grid2"></div>
   <button id="listOutfitsBtn">List Outfits</button>
   <button id="suggestOutfitBtn">Suggest Outfit</button>
 
@@ -86,13 +101,84 @@
   const $ = id => document.getElementById(id);
   const out = $("out");
 
+  // ---- pretty rendering helpers ----
+  let itemsById = {}; // id -> item
+
+  function escapeHtml(s){
+    return String(s ?? "")
+      .replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function renderItems(items){
+    // Update cache for id->item
+    itemsById = {};
+    (items || []).forEach(it => { if (it && it.id) itemsById[it.id] = it; });
+
+    const mount = $("itemsUI");
+    if (!mount) return;
+    mount.innerHTML = (items || []).map(it => `
+      <div class="card">
+        <div class="ttl">${escapeHtml(it.name || it.id)}</div>
+        <div class="meta">${escapeHtml(it.type || "")}${it.color ? " • " + escapeHtml(it.color) : ""}</div>
+        <div class="tags">${(it.tags || []).slice(0,6).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join("")}</div>
+        <div class="muted" style="margin-top:6px;">id: ${escapeHtml(it.id || "")}</div>
+      </div>
+    `).join("");
+  }
+
+  function renderOutfits(outfits){
+    const mount = $("outfitsUI");
+    if (!mount) return;
+    mount.innerHTML = (outfits || []).map(o => {
+      const names = (o.items || []).map(id => itemsById[id]?.name || id);
+      return `
+        <div class="card">
+          <div class="ttl">${escapeHtml(o.name || o.id)}</div>
+          <div class="meta">Items: ${escapeHtml(names.join(", "))}</div>
+          <div class="muted" style="margin-top:6px;">id: ${escapeHtml(o.id || "")}</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Fetch + pretty-list items; keeps JSON in the Output box too
+  async function listItemsPretty(){
+    const r = await jreq("/items", "GET", null);
+    // r.json may be {items:[...]} or just an array depending on your Lambda
+    const arr = Array.isArray(r?.json) ? r.json : (r?.json?.items || []);
+    renderItems(arr);
+  }
+
+  async function listOutfitsPretty(){
+    // If we don't have items cached yet, load them once
+    if (!Object.keys(itemsById).length){
+      await listItemsPretty();
+    }
+    const r = await jreq("/outfits", "GET", null);
+    const arr = Array.isArray(r?.json) ? r.json : (r?.json?.outfits || []);
+    renderOutfits(arr);
+  }
+
   // Show JS errors in the output box so it's obvious
   window.addEventListener("error", e => {
-    show({ jsError: String(e.error || e.message || e).slice(0,300) });
+    if (window.showError) {
+      window.showError(e.error || e.message || e);
+    } else {
+      show({ jsError: String(e.error || e.message || e).slice(0,300) });
+    }
   });
 
   function show(obj){
-    out.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+    if (window.showInfo) {
+      window.showInfo(obj);
+    } else {
+      // Fallback if Day 28 helpers haven't loaded yet
+      out.style.whiteSpace = 'pre-wrap';
+      out.style.border = '1px solid #ddd';
+      out.style.padding = '8px';
+      out.style.background = '#f8f9fb';
+      out.textContent = (typeof obj === 'string') ? obj : JSON.stringify(obj, null, 2);
+    }
   }
 
   function saveSettings(){
@@ -122,29 +208,26 @@
   async function jreq(path, method='GET', data=null){
     const base = apiBase();
     if (!base){ show("Set API Base first."); return {ok:false}; }
-    const headers = { "Content-Type":"application/json" };
-    const key = apiKey(); if (key) headers["x-api-key"] = key;
 
     try{
-      const res = await fetch(base + path, {
+      const res = await apiFetch(path, {
         method,
-        headers,
+        headers: { "Content-Type":"application/json" },
         body: data ? JSON.stringify(data) : null
       });
-      const text = await res.text();
-      let body; try { body = JSON.parse(text); } catch { body = text; }
-      const payload = { status: res.status, body };
-      show(payload);
-      return { ok: res.ok, json: body, status: res.status };
+      // res = { status, body } from the Day 28 helper
+      show(res);
+      return { ok: (res.status >= 200 && res.status < 300), json: res.body, status: res.status };
     }catch(err){
-      show({ fetchError: String(err) });
+      if (window.showError) window.showError(err);
+      else show({ fetchError: String(err) });
       return { ok:false, err };
     }
   }
 
   // ---------- Buttons wiring ----------
   $("testBtn").onclick         = () => jreq("/items");
-  $("listItemsBtn").onclick    = () => jreq("/items");
+  $("listItemsBtn").onclick    = () => listItemsPretty();
 
   $("createItemBtn").onclick   = async () => {
     const name  = $("name").value.trim();
@@ -152,14 +235,14 @@
     const color = $("color").value.trim();
     const tags  = $("tags").value.split(",").map(s=>s.trim()).filter(Boolean);
     const res = await jreq("/items", "POST", { name, type, color, tags });
-    if (res.ok) jreq("/items"); // auto-list after success
+    if (res.ok) listItemsPretty();
   };
 
   $("createOutfitBtn").onclick = async () => {
     const name  = $("o_name").value.trim();
     const items = $("o_items").value.split(",").map(s=>s.trim()).filter(Boolean);
     const res = await jreq("/outfits", "POST", { name, items });
-    if (res.ok) jreq("/outfits"); // auto-list after success
+    if (res.ok) listOutfitsPretty();
   };
 
   $("getOutfitBtn").onclick    = () => {
@@ -172,7 +255,7 @@
     const id = $("o_id").value.trim();
     if (!id) return show("Enter Outfit ID");
     const res = await jreq("/outfits/" + encodeURIComponent(id), "DELETE");
-    if (res.ok) jreq("/outfits"); // auto-list after success
+    if (res.ok) listOutfitsPretty();
   };
 
   $("patchOutfitBtn").onclick  = () => {
@@ -187,8 +270,66 @@
     jreq("/outfits/" + encodeURIComponent(id), "PATCH", body);
   };
 
-  $("listOutfitsBtn").onclick  = () => jreq("/outfits");
+  $("listOutfitsBtn").onclick  = () => listOutfitsPretty();
   $("suggestOutfitBtn").onclick= () => jreq("/outfits/suggest");
+</script>
+<!-- Day 28: tiny UX helpers -->
+<script>
+(function(){
+  const apiBaseEl = document.getElementById('apiBase');
+  const apiKeyEl  = document.getElementById('apiKey');
+  const outEl     = document.getElementById('out');
+
+  // Restore saved values
+  try {
+    const saved = JSON.parse(localStorage.getItem('op_settings') || '{}');
+    if (apiBaseEl && saved.apiBase) apiBaseEl.value = saved.apiBase;
+    if (apiKeyEl  && saved.apiKey)  apiKeyEl.value  = saved.apiKey;
+  } catch(_){}
+
+  // Save on change
+  function saveSettings(){
+    const s = {
+      apiBase: apiBaseEl ? apiBaseEl.value.trim() : "",
+      apiKey:  apiKeyEl  ? apiKeyEl.value.trim()  : ""
+    };
+    localStorage.setItem('op_settings', JSON.stringify(s));
+  }
+  if (apiBaseEl) apiBaseEl.addEventListener('change', saveSettings);
+  if (apiKeyEl)  apiKeyEl.addEventListener('change', saveSettings);
+
+  // Output helpers
+  window.showInfo = function(msg){
+    if (!outEl) return;
+    outEl.style.whiteSpace = 'pre-wrap';
+    outEl.style.border = '1px solid #ddd';
+    outEl.style.padding = '8px';
+    outEl.style.background = '#f8f9fb';
+    outEl.textContent = (typeof msg === 'string') ? msg : JSON.stringify(msg, null, 2);
+  };
+  window.showError = function(err){
+    if (!outEl) return;
+    outEl.style.whiteSpace = 'pre-wrap';
+    outEl.style.border = '1px solid #f5c2c7';
+    outEl.style.padding = '8px';
+    outEl.style.background = '#fff5f5';
+    const txt = (err && err.message) ? err.message : (typeof err === 'string' ? err : JSON.stringify(err, null, 2));
+    outEl.textContent = "⚠️ " + txt;
+  };
+
+  // Fetch wrapper
+  window.apiFetch = async function(path, options={}){
+    const base = apiBaseEl ? apiBaseEl.value.trim() : "";
+    if (!base) throw new Error("Set API Base first.");
+    const url = base.replace(/\/+$/,'') + path;
+    const headers = Object.assign({"Content-Type":"application/json"}, options.headers || {});
+    if (apiKeyEl && apiKeyEl.value.trim()) headers["x-api-key"] = apiKeyEl.value.trim();
+    const res = await fetch(url, Object.assign({}, options, { headers }));
+    const text = await res.text();
+    let body; try { body = JSON.parse(text); } catch { body = text; }
+    return { status: res.status, body };
+  };
+})();
 </script>
 </body>
 </html>
